@@ -188,10 +188,35 @@ async function collectPackageLinks(page) {
       log.info(`Found ${packages.size} packages so far...`);
     }
 
-    // Scroll to bottom to trigger lazy loading
-    log.debug('Scrolling to bottom for lazy loading...');
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await Bun.sleep(CONFIG.scrollDelay);
+    // Try pagination button first (Next page or Load more)
+    log.debug('Checking for pagination buttons...');
+    const nextButton = page.locator('a[rel="next"], button:has-text("Next"), a:has-text("Next")').first();
+    const loadMoreButton = page.locator('button:has-text("Load more"), a:has-text("Load more")').first();
+
+    let navigated = false;
+
+    try {
+      if (await nextButton.isVisible({ timeout: 1000 })) {
+        log.debug('Found "Next" button, clicking...');
+        await nextButton.click();
+        await waitForStability(page);
+        navigated = true;
+      } else if (await loadMoreButton.isVisible({ timeout: 1000 })) {
+        log.debug('Found "Load more" button, clicking...');
+        await loadMoreButton.click();
+        await Bun.sleep(1000);
+        navigated = true;
+      }
+    } catch (e) {
+      log.debug('No pagination buttons found');
+    }
+
+    // If no pagination button, try infinite scroll
+    if (!navigated) {
+      log.debug('Scrolling to bottom for lazy loading...');
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await Bun.sleep(CONFIG.scrollDelay);
+    }
   }
 
   const packageList = Array.from(packages);
