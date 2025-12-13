@@ -92,11 +92,11 @@ const log = {
  */
 async function waitForStability(page) {
   try {
-    await page.waitForLoadState('networkidle', { timeout: CONFIG.timeout });
+    // Short timeout - GitHub pages rarely reach networkidle due to polling
+    await page.waitForLoadState('networkidle', { timeout: 3000 });
   } catch (error) {
     // Network didn't reach idle state - continue anyway
     // This is common with GitHub's continuous polling
-    log.warn('Network did not reach idle state, continuing...');
   }
   await Bun.sleep(CONFIG.stabilityWait);
 }
