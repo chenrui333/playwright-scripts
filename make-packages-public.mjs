@@ -151,7 +151,7 @@ async function collectPackageLinks(page) {
   const packages = new Set();
   let lastCount = 0;
   let scrollAttempts = 0;
-  const maxScrollAttempts = 10;
+  const maxScrollAttempts = 3;
   let filteredCount = 0; // Track packages filtered out
 
   log.debug('Starting package link collection...');
