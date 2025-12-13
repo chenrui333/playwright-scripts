@@ -1,0 +1,29 @@
+{
+  "name": "github-package-visibility-automation",
+  "version": "2.0.0",
+  "description": "Automate changing GitHub package visibility from private to public using Playwright and Bun",
+  "type": "module",
+  "main": "make-packages-public.mjs",
+  "scripts": {
+    "start": "bun run make-packages-public.mjs",
+    "setup": "bun run setup-auth.mjs",
+    "dev": "bun --watch make-packages-public.mjs",
+    "test": "echo \"No tests configured\" && exit 0"
+  },
+  "keywords": [
+    "github",
+    "automation",
+    "playwright",
+    "packages",
+    "visibility",
+    "bun"
+  ],
+  "author": "chenrui333",
+  "license": "MIT",
+  "dependencies": {
+    "playwright": "^1.49.0"
+  },
+  "engines": {
+    "bun": ">=1.0.0"
+  }
+}
