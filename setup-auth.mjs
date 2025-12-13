@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * GitHub Authentication Setup Script
@@ -11,11 +11,10 @@
  * for future use by make-packages-public.mjs.
  *
  * Usage:
- *   node setup-auth.mjs
+ *   bun run setup-auth.mjs
  */
 
 import { chromium } from 'playwright';
-import { setTimeout as sleep } from 'timers/promises';
 
 const CONFIG = {
   userDataDir: './browser-data',
@@ -88,11 +87,11 @@ async function setupAuth() {
     }
 
     console.log('\n💾 Saving session...');
-    await sleep(2000); // Give time for cookies to be fully written
+    await Bun.sleep(2000);
 
     console.log('✅ Session saved to ./browser-data/\n');
     console.log('🎉 Setup complete! You can now run:');
-    console.log('   node make-packages-public.mjs\n');
+    console.log('   bun run make-packages-public.mjs\n');
 
   } catch (error) {
     console.error('\n❌ Error during setup:', error.message);

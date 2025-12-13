@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * GitHub Package Visibility Automation Script
@@ -7,16 +7,15 @@
  * for user chenrui333.
  *
  * Requirements:
- * - Node.js 18+
- * - Playwright installed (npm install playwright)
+ * - Bun 1.0+
+ * - Playwright installed (bun add playwright)
  * - Authenticated browser context (cookies saved)
  *
  * Usage:
- *   node make-packages-public.mjs
+ *   bun run make-packages-public.mjs
  */
 
 import { chromium } from 'playwright';
-import { setTimeout as sleep } from 'timers/promises';
 
 // ============================================================================
 // Configuration
@@ -30,6 +29,42 @@ const CONFIG = {
   timeout: 30000,
   retryAttempts: 1,
   retryDelay: 2000,
+
+  // Optional parallel processing (experimental)
+  parallelProcessing: false,
+  maxParallel: 3,
+  stabilityWait: 500,
+  scrollDelay: 1000,
+  packageDelay: 500
+};
+
+// ============================================================================
+// Performance Metrics
+// ============================================================================
+
+const metrics = {
+  startTime: Date.now(),
+  packageTimes: [],
+
+  recordPackageTime(duration) {
+    this.packageTimes.push(duration);
+  },
+
+  getStats() {
+    const total = Date.now() - this.startTime;
+    const avg = this.packageTimes.length > 0
+      ? this.packageTimes.reduce((a, b) => a + b, 0) / this.packageTimes.length
+      : 0;
+    const min = this.packageTimes.length > 0 ? Math.min(...this.packageTimes) : 0;
+    const max = this.packageTimes.length > 0 ? Math.max(...this.packageTimes) : 0;
+
+    return {
+      totalTime: (total / 1000).toFixed(2),
+      avgPerPackage: (avg / 1000).toFixed(2),
+      minTime: (min / 1000).toFixed(2),
+      maxTime: (max / 1000).toFixed(2),
+    };
+  }
 };
 
 // ============================================================================
@@ -42,6 +77,7 @@ const log = {
   error: (msg) => console.error(`❌ ${msg}`),
   warn: (msg) => console.warn(`⚠️  ${msg}`),
   progress: (current, total) => console.log(`📦 Progress: ${current}/${total}`),
+  perf: (msg) => console.log(`⚡ ${msg}`),
 };
 
 // ============================================================================
@@ -53,7 +89,7 @@ const log = {
  */
 async function waitForStability(page) {
   await page.waitForLoadState('networkidle', { timeout: CONFIG.timeout });
-  await sleep(1000); // Additional stability buffer
+  await Bun.sleep(CONFIG.stabilityWait);
 }
 
 /**
@@ -68,7 +104,7 @@ async function withRetry(operation, description, maxAttempts = CONFIG.retryAttem
         throw error;
       }
       log.warn(`${description} failed (attempt ${attempt}/${maxAttempts + 1}), retrying...`);
-      await sleep(CONFIG.retryDelay);
+      await Bun.sleep(CONFIG.retryDelay);
     }
   }
 }
@@ -130,7 +166,7 @@ async function collectPackageLinks(page) {
 
     // Scroll to bottom to trigger lazy loading
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await sleep(1500); // Wait for potential lazy load
+    await Bun.sleep(CONFIG.scrollDelay);
   }
 
   const packageList = Array.from(packages);
@@ -158,10 +194,12 @@ async function isPackagePublic(page) {
 
 /**
  * Change a single package from private to public
- * Returns { success: boolean, message: string }
+ * Returns { success: boolean, message: string, duration: number }
  */
 async function changePackageVisibility(page, packageUrl) {
   const packageName = extractPackageName(packageUrl);
+  const startTime = Date.now();
+
   log.info(`Processing package: ${packageName}`);
 
   try {
@@ -175,8 +213,9 @@ async function changePackageVisibility(page, packageUrl) {
 
     // Check if already public
     if (await isPackagePublic(page)) {
+      const duration = Date.now() - startTime;
       log.warn(`Package ${packageName} is already public, skipping`);
-      return { success: true, message: 'Already public' };
+      return { success: true, message: 'Already public', duration };
     }
 
     // Find and click "Change visibility" button
@@ -188,7 +227,7 @@ async function changePackageVisibility(page, packageUrl) {
     }
 
     await changeVisibilityBtn.click();
-    await sleep(1000); // Wait for modal to open
+    await Bun.sleep(800); // Wait for modal
 
     // Select "Public" radio option
     // Look for radio button or option with "Public" label
@@ -201,7 +240,7 @@ async function changePackageVisibility(page, packageUrl) {
     }
 
     await publicOption.click();
-    await sleep(500);
+    await Bun.sleep(300);
 
     // Extract confirmation string from the dialog
     // Looks for text like "Please type PACKAGE-NAME to confirm"
@@ -233,8 +272,8 @@ async function changePackageVisibility(page, packageUrl) {
 
     // Type the confirmation string
     await confirmInput.fill('');
-    await confirmInput.type(confirmationString, { delay: 50 });
-    await sleep(500);
+    await confirmInput.type(confirmationString, { delay: 30 });
+    await Bun.sleep(300);
 
     // Click the final confirmation button
     const confirmButton = page.getByRole('button', { name: /understand.*consequences.*change/i })
@@ -252,13 +291,126 @@ async function changePackageVisibility(page, packageUrl) {
       page.waitForSelector('text=/success|changed|public/i', { timeout: 10000 }),
     ]);
 
-    log.success(`Successfully changed ${packageName} to public`);
-    return { success: true, message: 'Changed to public' };
+    const duration = Date.now() - startTime;
+    log.success(`Successfully changed ${packageName} to public (${(duration/1000).toFixed(1)}s)`);
+    return { success: true, message: 'Changed to public', duration };
 
   } catch (error) {
+    const duration = Date.now() - startTime;
     log.error(`Failed to change ${packageName}: ${error.message}`);
-    return { success: false, message: error.message };
+    return { success: false, message: error.message, duration };
   }
+}
+
+// ============================================================================
+// Parallel Processing (Experimental)
+// ============================================================================
+
+/**
+ * Process packages in parallel batches (experimental feature)
+ */
+async function processPackagesParallel(browser, packageUrls) {
+  const results = {
+    total: packageUrls.length,
+    success: 0,
+    failed: 0,
+    skipped: 0,
+    errors: [],
+  };
+
+  log.perf(`Parallel processing enabled: ${CONFIG.maxParallel} concurrent operations`);
+
+  // Process in batches
+  for (let i = 0; i < packageUrls.length; i += CONFIG.maxParallel) {
+    const batch = packageUrls.slice(i, i + CONFIG.maxParallel);
+    log.progress(i + 1, packageUrls.length);
+
+    // Create pages and process in parallel
+    const promises = batch.map(async (packageUrl) => {
+      const page = await browser.newPage();
+      try {
+        const result = await withRetry(
+          () => changePackageVisibility(page, packageUrl),
+          `Visibility change for ${extractPackageName(packageUrl)}`,
+          CONFIG.retryAttempts
+        );
+
+        metrics.recordPackageTime(result.duration);
+
+        if (result.success) {
+          if (result.message === 'Already public') {
+            results.skipped++;
+          } else {
+            results.success++;
+          }
+        } else {
+          results.failed++;
+          results.errors.push({
+            package: extractPackageName(packageUrl),
+            error: result.message,
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
+    await Promise.all(promises);
+
+    // Small delay between batches
+    if (i + CONFIG.maxParallel < packageUrls.length) {
+      await Bun.sleep(CONFIG.packageDelay);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Process packages sequentially (safer, default)
+ */
+async function processPackagesSequential(page, packageUrls) {
+  const results = {
+    total: packageUrls.length,
+    success: 0,
+    failed: 0,
+    skipped: 0,
+    errors: [],
+  };
+
+  for (let i = 0; i < packageUrls.length; i++) {
+    const packageUrl = packageUrls[i];
+    log.progress(i + 1, packageUrls.length);
+
+    const result = await withRetry(
+      () => changePackageVisibility(page, packageUrl),
+      `Visibility change for ${extractPackageName(packageUrl)}`,
+      CONFIG.retryAttempts
+    );
+
+    metrics.recordPackageTime(result.duration);
+
+    if (result.success) {
+      if (result.message === 'Already public') {
+        results.skipped++;
+      } else {
+        results.success++;
+      }
+    } else {
+      results.failed++;
+      results.errors.push({
+        package: extractPackageName(packageUrl),
+        error: result.message,
+      });
+    }
+
+    // Small delay between packages to avoid rate limiting
+    if (i < packageUrls.length - 1) {
+      await Bun.sleep(CONFIG.packageDelay);
+    }
+  }
+
+  return results;
 }
 
 // ============================================================================
@@ -267,65 +419,35 @@ async function changePackageVisibility(page, packageUrl) {
 
 async function main() {
   log.info('GitHub Package Visibility Automation Script');
-  log.info('============================================\n');
+  log.info('='.repeat(70) + '\n');
 
   const browser = await chromium.launchPersistentContext(CONFIG.userDataDir, {
     headless: CONFIG.headless,
     viewport: { width: 1280, height: 720 },
   });
 
-  const page = await browser.newPage();
-
-  // Track results
-  const results = {
-    total: 0,
-    success: 0,
-    failed: 0,
-    skipped: 0,
-    errors: [],
-  };
+  let results;
 
   try {
     // Step 1: Collect all package links
+    const page = await browser.newPage();
     const packageUrls = await collectPackageLinks(page);
-    results.total = packageUrls.length;
 
     if (packageUrls.length === 0) {
       log.warn('No private packages found. Either all are public or page structure changed.');
+      await page.close();
       return;
     }
 
     log.info(`\nStarting visibility change for ${packageUrls.length} package(s)...\n`);
 
-    // Step 2: Process each package
-    for (let i = 0; i < packageUrls.length; i++) {
-      const packageUrl = packageUrls[i];
-      log.progress(i + 1, packageUrls.length);
-
-      const result = await withRetry(
-        () => changePackageVisibility(page, packageUrl),
-        `Visibility change for ${extractPackageName(packageUrl)}`,
-        CONFIG.retryAttempts
-      );
-
-      if (result.success) {
-        if (result.message === 'Already public') {
-          results.skipped++;
-        } else {
-          results.success++;
-        }
-      } else {
-        results.failed++;
-        results.errors.push({
-          package: extractPackageName(packageUrl),
-          error: result.message,
-        });
-      }
-
-      // Small delay between packages to avoid rate limiting
-      if (i < packageUrls.length - 1) {
-        await sleep(1000);
-      }
+    // Step 2: Process packages (parallel or sequential)
+    if (CONFIG.parallelProcessing) {
+      await page.close();
+      results = await processPackagesParallel(browser, packageUrls);
+    } else {
+      results = await processPackagesSequential(page, packageUrls);
+      await page.close();
     }
 
   } catch (error) {
@@ -336,14 +458,24 @@ async function main() {
   }
 
   // Print summary
-  console.log('\n' + '='.repeat(60));
+  const stats = metrics.getStats();
+
+  console.log('\n' + '='.repeat(70));
   log.info('SUMMARY');
-  console.log('='.repeat(60));
+  console.log('='.repeat(70));
   console.log(`Total packages found:     ${results.total}`);
   console.log(`Successfully changed:     ${results.success}`);
   console.log(`Already public (skipped): ${results.skipped}`);
   console.log(`Failed:                   ${results.failed}`);
-  console.log('='.repeat(60));
+  console.log('='.repeat(70));
+
+  // Performance metrics
+  console.log('\n⚡ Performance Metrics:');
+  console.log(`   Total time:           ${stats.totalTime}s`);
+  console.log(`   Avg per package:      ${stats.avgPerPackage}s`);
+  console.log(`   Fastest:              ${stats.minTime}s`);
+  console.log(`   Slowest:              ${stats.maxTime}s`);
+  console.log('='.repeat(70));
 
   if (results.errors.length > 0) {
     console.log('\n❌ Failed packages:');

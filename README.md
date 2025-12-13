@@ -1,6 +1,6 @@
 # GitHub Package Visibility Automation
 
-Automate changing GitHub package visibility from private to public using Playwright.
+Automate changing GitHub package visibility from private to public using Playwright and Bun.
 
 ## Features
 
@@ -10,27 +10,38 @@ Automate changing GitHub package visibility from private to public using Playwri
 - ✅ Skips packages already public
 - ✅ Retry logic for transient failures
 - ✅ Detailed progress logging
-- ✅ Final summary report
+- ✅ Final summary with performance metrics
 - ✅ Uses persistent browser context (no repeated login)
+- ✅ Optional parallel processing for faster bulk operations
 
 ## Prerequisites
 
-- **Node.js 18+** installed
+- **Bun 1.0+** installed ([install guide](https://bun.sh/docs/installation))
 - **Playwright** installed
 - **Authenticated browser session** saved locally
 
 ## Installation
 
-1. Clone or download this repository
+### 1. Install Bun (if not already installed)
 
-2. Install dependencies:
 ```bash
-npm install
+# macOS, Linux, WSL
+curl -fsSL https://bun.sh/install | bash
+
+# Or using Homebrew
+brew install oven-sh/bun/bun
 ```
 
-3. Set up authenticated browser context (one-time setup):
+### 2. Install dependencies
+
 ```bash
-node setup-auth.mjs
+bun install
+```
+
+### 3. Set up authenticated browser context (one-time setup)
+
+```bash
+bun run setup
 ```
 
 This will open a browser where you can log into GitHub. The session cookies will be saved in `./browser-data/` for future use.
@@ -40,7 +51,15 @@ This will open a browser where you can log into GitHub. The session cookies will
 ### Run the automation script:
 
 ```bash
-node make-packages-public.mjs
+bun start
+```
+
+### Quick Reference
+
+```bash
+bun start              # Run the automation
+bun run setup          # Set up authentication
+bun run dev            # Run with hot reload (development)
 ```
 
 ### Configuration
@@ -56,6 +75,10 @@ const CONFIG = {
   timeout: 30000,                      // Operation timeout (ms)
   retryAttempts: 1,                    // Retry count for failures
   retryDelay: 2000,                    // Delay between retries (ms)
+
+  // Optional parallel processing (experimental)
+  parallelProcessing: false,           // Enable to process multiple packages at once
+  maxParallel: 3,                      // Max concurrent operations when parallel mode enabled
 };
 ```
 
@@ -83,7 +106,7 @@ const CONFIG = {
 
 ```
 ℹ️  GitHub Package Visibility Automation Script
-============================================
+======================================================================
 
 ℹ️  Collecting package links from private packages page...
 ℹ️  Found 15 packages so far...
@@ -94,7 +117,7 @@ const CONFIG = {
 📦 Progress: 1/15
 ℹ️  Processing package: my-package
 ℹ️  Confirmation string required: "my-package"
-✅ Successfully changed my-package to public
+✅ Successfully changed my-package to public (3.2s)
 
 📦 Progress: 2/15
 ℹ️  Processing package: another-pkg
@@ -102,14 +125,21 @@ const CONFIG = {
 
 ...
 
-============================================================
+======================================================================
 ℹ️  SUMMARY
-============================================================
+======================================================================
 Total packages found:     15
 Successfully changed:     12
 Already public (skipped): 2
 Failed:                   1
-============================================================
+======================================================================
+
+⚡ Performance Metrics:
+   Total time:           48.5s
+   Avg per package:      3.4s
+   Fastest:              2.1s
+   Slowest:              5.8s
+======================================================================
 ```
 
 ## Troubleshooting
@@ -130,7 +160,7 @@ Failed:                   1
 
 **Cause**: Browser context expired or cookies invalid.
 
-**Fix**: Re-run `node setup-auth.mjs` to refresh authentication.
+**Fix**: Re-run `bun run setup` to refresh authentication.
 
 ### Rate limiting
 
@@ -151,6 +181,7 @@ Failed:                   1
 - Requires packages to be in container registry format
 - GitHub must not have CAPTCHA or 2FA challenges during automation
 - Browser must remain visible if `headless: false` (recommended for monitoring)
+- Parallel mode may trigger rate limits with many packages (use cautiously)
 
 ## Contributing
 
