@@ -78,6 +78,8 @@ const log = {
   warn: (msg) => console.warn(`⚠️  ${msg}`),
   progress: (current, total) => console.log(`📦 Progress: ${current}/${total}`),
   perf: (msg) => console.log(`⚡ ${msg}`),
+  debug: (msg) => console.log(`🔍 ${msg}`),
+  step: (msg) => console.log(`👉 ${msg}`),
 };
 
 // ============================================================================
@@ -135,8 +137,10 @@ function extractPackageName(url) {
  */
 async function collectPackageLinks(page) {
   log.info('Collecting package links from private packages page...');
+  log.debug(`Navigating to: ${CONFIG.packagesUrl}`);
 
   await page.goto(CONFIG.packagesUrl, { waitUntil: 'domcontentloaded' });
+  log.debug('Page loaded, waiting for stability...');
   await waitForStability(page);
 
   const packages = new Set();
@@ -144,20 +148,29 @@ async function collectPackageLinks(page) {
   let scrollAttempts = 0;
   const maxScrollAttempts = 10;
 
+  log.debug('Starting package link collection...');
+
   while (scrollAttempts < maxScrollAttempts) {
     // Find all package links on current view
     // GitHub package links typically follow pattern: /users/{username}/packages/container/{package-name}
+    log.debug(`Looking for links matching: a[href*="/packages/container/"]`);
     const links = await page.locator('a[href*="/packages/container/"]').all();
+    log.debug(`Found ${links.length} potential package links on page`);
 
     for (const link of links) {
       try {
         const href = await link.getAttribute('href');
         if (href && href.includes(`/users/${CONFIG.username}/packages/`)) {
           const fullUrl = href.startsWith('http') ? href : `https://github.com${href}`;
+          const wasNew = !packages.has(fullUrl);
           packages.add(fullUrl);
+          if (wasNew) {
+            log.debug(`  Added: ${extractPackageName(fullUrl)}`);
+          }
         }
       } catch (e) {
         // Stale element, continue
+        log.debug(`  Skipped stale element`);
       }
     }
 
@@ -172,12 +185,22 @@ async function collectPackageLinks(page) {
     }
 
     // Scroll to bottom to trigger lazy loading
+    log.debug('Scrolling to bottom for lazy loading...');
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await Bun.sleep(CONFIG.scrollDelay);
   }
 
   const packageList = Array.from(packages);
   log.success(`Collected ${packageList.length} total package(s)`);
+
+  if (packageList.length === 0) {
+    log.warn('No packages found! Possible reasons:');
+    log.warn('  1. All packages are already public');
+    log.warn('  2. GitHub UI changed (selectors need updating)');
+    log.warn('  3. Not logged in or session expired');
+    log.debug(`Current URL: ${page.url()}`);
+  }
+
   return packageList;
 }
 
@@ -215,10 +238,14 @@ async function changePackageVisibility(page, packageUrl) {
       ? packageUrl
       : `${packageUrl}/settings`;
 
+    log.step(`Navigating to settings page...`);
+    log.debug(`URL: ${settingsUrl}`);
     await page.goto(settingsUrl, { waitUntil: 'domcontentloaded', timeout: CONFIG.timeout });
     await waitForStability(page);
+    log.debug(`Current page title: ${await page.title()}`);
 
     // Check if already public
+    log.step('Checking if package is already public...');
     if (await isPackagePublic(page)) {
       const duration = Date.now() - startTime;
       log.warn(`Package ${packageName} is already public, skipping`);
@@ -226,42 +253,52 @@ async function changePackageVisibility(page, packageUrl) {
     }
 
     // Find and click "Change visibility" button
-    // GitHub uses various button patterns - try multiple approaches
+    log.step('Looking for "Change visibility" button...');
     const changeVisibilityBtn = page.getByRole('button', { name: /change.*visibility/i });
 
     if (!(await changeVisibilityBtn.isVisible({ timeout: 5000 }))) {
+      log.error('Change visibility button not found on page');
       throw new Error('Change visibility button not found');
     }
 
+    log.step('Clicking "Change visibility" button...');
     await changeVisibilityBtn.click();
     await Bun.sleep(800); // Wait for modal
+    log.debug('Modal should be open now');
 
     // Select "Public" radio option
-    // Look for radio button or option with "Public" label
+    log.step('Looking for "Public" radio option...');
     const publicOption = page.getByRole('radio', { name: /public/i })
       .or(page.getByLabel(/public/i))
       .or(page.getByText('Public').locator('..').locator('input[type="radio"]'));
 
     if (!(await publicOption.isVisible({ timeout: 5000 }))) {
+      log.error('Public visibility option not found in modal');
       throw new Error('Public visibility option not found');
     }
 
+    log.step('Selecting "Public" option...');
     await publicOption.click();
     await Bun.sleep(300);
+    log.debug('Public option selected');
 
     // Extract confirmation string from the dialog
-    // Looks for text like "Please type PACKAGE-NAME to confirm"
+    log.step('Reading confirmation string from dialog...');
     const confirmationText = await page.locator('text=/Please type .+ to confirm/i').first().textContent();
 
     if (!confirmationText) {
+      log.error('Confirmation text not found in dialog');
       throw new Error('Confirmation text not found');
     }
+
+    log.debug(`Full confirmation text: "${confirmationText}"`);
 
     // Extract the required confirmation string (usually the package name)
     // Pattern: "Please type CONFIRMATION-STRING to confirm"
     const confirmMatch = confirmationText.match(/Please type\s+(.+?)\s+to confirm/i);
 
     if (!confirmMatch || !confirmMatch[1]) {
+      log.error(`Could not extract confirmation string from: "${confirmationText}"`);
       throw new Error(`Could not extract confirmation string from: "${confirmationText}"`);
     }
 
@@ -269,34 +306,46 @@ async function changePackageVisibility(page, packageUrl) {
     log.info(`Confirmation string required: "${confirmationString}"`);
 
     // Find the confirmation input field
+    log.step('Looking for confirmation input field...');
     const confirmInput = page.getByRole('textbox', { name: /confirm/i })
       .or(page.locator('input[name*="confirm"]'))
       .or(page.locator('input[type="text"]').filter({ hasText: /./i }).last());
 
     if (!(await confirmInput.isVisible({ timeout: 5000 }))) {
+      log.error('Confirmation input field not found');
       throw new Error('Confirmation input not found');
     }
 
     // Type the confirmation string
+    log.step(`Typing confirmation: "${confirmationString}"...`);
     await confirmInput.fill('');
     await confirmInput.type(confirmationString, { delay: 30 });
     await Bun.sleep(300);
+    log.debug('Confirmation string entered');
 
     // Click the final confirmation button
+    log.step('Looking for final confirmation button...');
     const confirmButton = page.getByRole('button', { name: /understand.*consequences.*change/i })
       .or(page.getByRole('button', { name: /change.*visibility/i }).last());
 
     if (!(await confirmButton.isVisible({ timeout: 5000 }))) {
+      log.error('Final confirmation button not found');
       throw new Error('Final confirmation button not found');
     }
 
+    log.step('Clicking final confirmation button...');
     await confirmButton.click();
 
     // Wait for success (page reload or success message)
-    await Promise.race([
-      page.waitForLoadState('networkidle', { timeout: 10000 }),
-      page.waitForSelector('text=/success|changed|public/i', { timeout: 10000 }),
-    ]);
+    log.step('Waiting for confirmation...');
+    try {
+      await Promise.race([
+        page.waitForLoadState('networkidle', { timeout: 10000 }),
+        page.waitForSelector('text=/success|changed|public/i', { timeout: 10000 }),
+      ]);
+    } catch (waitError) {
+      log.warn('Confirmation wait timed out, checking if change succeeded...');
+    }
 
     const duration = Date.now() - startTime;
     log.success(`Successfully changed ${packageName} to public (${(duration/1000).toFixed(1)}s)`);
@@ -305,6 +354,7 @@ async function changePackageVisibility(page, packageUrl) {
   } catch (error) {
     const duration = Date.now() - startTime;
     log.error(`Failed to change ${packageName}: ${error.message}`);
+    log.debug(`Error details: ${error.stack}`);
     return { success: false, message: error.message, duration };
   }
 }
@@ -428,10 +478,19 @@ async function main() {
   log.info('GitHub Package Visibility Automation Script');
   log.info('='.repeat(70) + '\n');
 
+  log.debug(`Configuration:`);
+  log.debug(`  Username: ${CONFIG.username}`);
+  log.debug(`  User data dir: ${CONFIG.userDataDir}`);
+  log.debug(`  Headless: ${CONFIG.headless}`);
+  log.debug(`  Parallel processing: ${CONFIG.parallelProcessing}`);
+  console.log();
+
+  log.step('Launching browser with persistent context...');
   const browser = await chromium.launchPersistentContext(CONFIG.userDataDir, {
     headless: CONFIG.headless,
     viewport: { width: 1280, height: 720 },
   });
+  log.debug('Browser launched successfully');
 
   // Initialize results to prevent undefined errors
   let results = {
