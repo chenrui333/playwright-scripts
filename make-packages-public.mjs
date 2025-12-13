@@ -33,9 +33,9 @@ const CONFIG = {
   // Package filtering (set to null or '' to process all packages)
   packageFilter: 'tap/', // Only process packages with this prefix (e.g., 'tap/', 'homebrew/')
 
-  // Optional parallel processing (experimental)
-  parallelProcessing: false,
-  maxParallel: 3,
+  // Parallel processing for faster bulk operations
+  parallelProcessing: true,
+  maxParallel: 5,
   stabilityWait: 500,
   scrollDelay: 1000,
   packageDelay: 500
@@ -124,10 +124,12 @@ async function withRetry(operation, description, maxAttempts = CONFIG.retryAttem
 /**
  * Extract package name from URL
  * Example: /users/chenrui333/packages/container/my-pkg -> my-pkg
+ * Decodes URL-encoded names: tap%2Fmdns-scanner -> tap/mdns-scanner
  */
 function extractPackageName(url) {
   const match = url.match(/\/packages\/[^/]+\/([^/]+)/);
-  return match ? match[1] : url;
+  const encoded = match ? match[1] : url;
+  return decodeURIComponent(encoded);
 }
 
 // ============================================================================
