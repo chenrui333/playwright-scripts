@@ -84,6 +84,9 @@ const CONFIG = {
   retryAttempts: 1,                    // Retry count for failures
   retryDelay: 2000,                    // Delay between retries (ms)
 
+  // Package filtering (set to null or '' to process all packages)
+  packageFilter: 'tap/',               // Only process packages matching this prefix
+
   // Optional parallel processing (experimental)
   parallelProcessing: false,           // Enable to process multiple packages at once
   maxParallel: 3,                      // Max concurrent operations when parallel mode enabled

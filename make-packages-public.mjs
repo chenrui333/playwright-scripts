@@ -30,6 +30,9 @@ const CONFIG = {
   retryAttempts: 1,
   retryDelay: 2000,
 
+  // Package filtering (set to null or '' to process all packages)
+  packageFilter: 'tap/', // Only process packages with this prefix (e.g., 'tap/', 'homebrew/')
+
   // Optional parallel processing (experimental)
   parallelProcessing: false,
   maxParallel: 3,
@@ -147,8 +150,12 @@ async function collectPackageLinks(page) {
   let lastCount = 0;
   let scrollAttempts = 0;
   const maxScrollAttempts = 10;
+  let filteredCount = 0; // Track packages filtered out
 
   log.debug('Starting package link collection...');
+  if (CONFIG.packageFilter) {
+    log.info(`Filtering packages by prefix: "${CONFIG.packageFilter}"`);
+  }
 
   while (scrollAttempts < maxScrollAttempts) {
     // Find all package links on current view
@@ -166,10 +173,21 @@ async function collectPackageLinks(page) {
           // GitHub has both /packages/container/package/name and /packages/container/name
           // We want the latter format for settings access
           fullUrl = fullUrl.replace(/\/packages\/container\/package\//, '/packages/container/');
+
+          // Apply package filter if configured
+          const packageName = extractPackageName(fullUrl);
+          if (CONFIG.packageFilter && !packageName.includes(CONFIG.packageFilter)) {
+            if (!packages.has(fullUrl)) {
+              filteredCount++;
+              log.debug(`  Filtered out: ${packageName} (doesn't match "${CONFIG.packageFilter}")`);
+            }
+            continue;
+          }
+
           const wasNew = !packages.has(fullUrl);
           packages.add(fullUrl);
           if (wasNew) {
-            log.debug(`  Added: ${extractPackageName(fullUrl)}`);
+            log.debug(`  Added: ${packageName}`);
           }
         }
       } catch (e) {
@@ -221,12 +239,18 @@ async function collectPackageLinks(page) {
 
   const packageList = Array.from(packages);
   log.success(`Collected ${packageList.length} total package(s)`);
+  if (CONFIG.packageFilter && filteredCount > 0) {
+    log.info(`Filtered out ${filteredCount} package(s) not matching "${CONFIG.packageFilter}"`);
+  }
 
   if (packageList.length === 0) {
     log.warn('No packages found! Possible reasons:');
     log.warn('  1. All packages are already public');
     log.warn('  2. GitHub UI changed (selectors need updating)');
     log.warn('  3. Not logged in or session expired');
+    if (CONFIG.packageFilter) {
+      log.warn(`  4. All packages were filtered out (filter: "${CONFIG.packageFilter}")`);
+    }
     log.debug(`Current URL: ${page.url()}`);
   }
 
