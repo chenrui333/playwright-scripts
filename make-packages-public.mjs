@@ -161,7 +161,11 @@ async function collectPackageLinks(page) {
       try {
         const href = await link.getAttribute('href');
         if (href && href.includes(`/users/${CONFIG.username}/packages/`)) {
-          const fullUrl = href.startsWith('http') ? href : `https://github.com${href}`;
+          let fullUrl = href.startsWith('http') ? href : `https://github.com${href}`;
+          // Normalize URL: Remove extra /package/ segment if present
+          // GitHub has both /packages/container/package/name and /packages/container/name
+          // We want the latter format for settings access
+          fullUrl = fullUrl.replace(/\/packages\/container\/package\//, '/packages/container/');
           const wasNew = !packages.has(fullUrl);
           packages.add(fullUrl);
           if (wasNew) {
