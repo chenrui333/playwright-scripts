@@ -59,20 +59,32 @@ async function setupAuth() {
     // Verify authentication by checking for user-specific elements
     console.log('\n🔍 Verifying authentication...');
 
-    // Check if user is logged in by looking for user menu or avatar
-    const isLoggedIn = await page.locator('[data-target="user-menu.trigger"]')
-      .or(page.locator('[aria-label="Open user navigation menu"]'))
-      .or(page.locator('img[alt*="@"]'))
-      .isVisible({ timeout: 5000 })
-      .catch(() => false);
+    // Check if user is logged in by looking for various indicators
+    // Try multiple selectors to be robust against UI changes
+    const authChecks = [
+      page.locator('[data-login]').first(),
+      page.locator('img[alt*="@"]').first(),
+      page.locator('summary[aria-label*="menu"]').first(),
+      page.locator('button[aria-label*="menu"]').first(),
+    ];
+
+    let isLoggedIn = false;
+    for (const check of authChecks) {
+      try {
+        if (await check.isVisible({ timeout: 2000 })) {
+          isLoggedIn = true;
+          break;
+        }
+      } catch {
+        // Try next selector
+      }
+    }
 
     if (!isLoggedIn) {
-      console.log('\n⚠️  Warning: Could not verify GitHub login.');
-      console.log('    The authentication session may not be saved correctly.');
-      console.log('    Please ensure you are logged in and try again.\n');
-
-      // Ask user if they want to continue anyway
-      console.log('Continue anyway? (y/n): ');
+      console.log('\n⚠️  Warning: Could not automatically verify GitHub login.');
+      console.log('    If you are logged in, this is fine - just a detection issue.');
+      console.log('    If you are NOT logged in, please cancel and log in first.\n');
+      console.log('Continue? (y/n): ');
       const response = await new Promise((resolve) => {
         process.stdin.once('data', (data) => resolve(data.toString().trim().toLowerCase()));
       });
@@ -82,6 +94,7 @@ async function setupAuth() {
         await browser.close();
         process.exit(1);
       }
+      console.log('✅ Proceeding with session save...');
     } else {
       console.log('✅ Authentication verified!');
     }

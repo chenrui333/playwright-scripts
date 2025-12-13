@@ -38,7 +38,14 @@ brew install oven-sh/bun/bun
 bun install
 ```
 
-### 3. Set up authenticated browser context (one-time setup)
+### 3. Install Playwright browsers
+
+```bash
+bunx playwright install chromium
+# Or install all browsers: bunx playwright install
+```
+
+### 4. Set up authenticated browser context (one-time setup)
 
 ```bash
 bun run setup
@@ -57,9 +64,10 @@ bun start
 ### Quick Reference
 
 ```bash
-bun start              # Run the automation
-bun run setup          # Set up authentication
-bun run dev            # Run with hot reload (development)
+bun install                      # Install dependencies
+bunx playwright install chromium # Install browser (one-time)
+bun run setup                    # Set up authentication (one-time)
+bun start                        # Run the automation
 ```
 
 ### Configuration

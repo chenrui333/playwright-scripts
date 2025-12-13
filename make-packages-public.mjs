@@ -86,9 +86,16 @@ const log = {
 
 /**
  * Wait for network idle and DOM stability
+ * Uses lenient timeout - if network doesn't idle, continues anyway
  */
 async function waitForStability(page) {
-  await page.waitForLoadState('networkidle', { timeout: CONFIG.timeout });
+  try {
+    await page.waitForLoadState('networkidle', { timeout: CONFIG.timeout });
+  } catch (error) {
+    // Network didn't reach idle state - continue anyway
+    // This is common with GitHub's continuous polling
+    log.warn('Network did not reach idle state, continuing...');
+  }
   await Bun.sleep(CONFIG.stabilityWait);
 }
 
@@ -426,7 +433,14 @@ async function main() {
     viewport: { width: 1280, height: 720 },
   });
 
-  let results;
+  // Initialize results to prevent undefined errors
+  let results = {
+    total: 0,
+    success: 0,
+    failed: 0,
+    skipped: 0,
+    errors: [],
+  };
 
   try {
     // Step 1: Collect all package links
@@ -436,6 +450,7 @@ async function main() {
     if (packageUrls.length === 0) {
       log.warn('No private packages found. Either all are public or page structure changed.');
       await page.close();
+      await browser.close();
       return;
     }
 
@@ -457,35 +472,37 @@ async function main() {
     await browser.close();
   }
 
-  // Print summary
-  const stats = metrics.getStats();
+  // Print summary (only if we have results)
+  if (results.total > 0) {
+    const stats = metrics.getStats();
 
-  console.log('\n' + '='.repeat(70));
-  log.info('SUMMARY');
-  console.log('='.repeat(70));
-  console.log(`Total packages found:     ${results.total}`);
-  console.log(`Successfully changed:     ${results.success}`);
-  console.log(`Already public (skipped): ${results.skipped}`);
-  console.log(`Failed:                   ${results.failed}`);
-  console.log('='.repeat(70));
+    console.log('\n' + '='.repeat(70));
+    log.info('SUMMARY');
+    console.log('='.repeat(70));
+    console.log(`Total packages found:     ${results.total}`);
+    console.log(`Successfully changed:     ${results.success}`);
+    console.log(`Already public (skipped): ${results.skipped}`);
+    console.log(`Failed:                   ${results.failed}`);
+    console.log('='.repeat(70));
 
-  // Performance metrics
-  console.log('\n⚡ Performance Metrics:');
-  console.log(`   Total time:           ${stats.totalTime}s`);
-  console.log(`   Avg per package:      ${stats.avgPerPackage}s`);
-  console.log(`   Fastest:              ${stats.minTime}s`);
-  console.log(`   Slowest:              ${stats.maxTime}s`);
-  console.log('='.repeat(70));
+    // Performance metrics
+    console.log('\n⚡ Performance Metrics:');
+    console.log(`   Total time:           ${stats.totalTime}s`);
+    console.log(`   Avg per package:      ${stats.avgPerPackage}s`);
+    console.log(`   Fastest:              ${stats.minTime}s`);
+    console.log(`   Slowest:              ${stats.maxTime}s`);
+    console.log('='.repeat(70));
 
-  if (results.errors.length > 0) {
-    console.log('\n❌ Failed packages:');
-    results.errors.forEach(({ package: pkg, error }) => {
-      console.log(`  - ${pkg}: ${error}`);
-    });
-  }
+    if (results.errors.length > 0) {
+      console.log('\n❌ Failed packages:');
+      results.errors.forEach(({ package: pkg, error }) => {
+        console.log(`  - ${pkg}: ${error}`);
+      });
+    }
 
-  if (results.failed > 0) {
-    process.exit(1);
+    if (results.failed > 0) {
+      process.exit(1);
+    }
   }
 }
 
